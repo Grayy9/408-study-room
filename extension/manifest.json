@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "408研习室 · 四科交互复习",
+  "version": "1.0.0",
+  "description": "292个核心知识点、64道原创自测、六种交互实验。学习记录保存在本地，无需账号和联网。",
+  "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" },
+  "action": { "default_title": "打开408研习室", "default_icon": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" } },
+  "background": { "service_worker": "worker.js" },
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'" }
+}

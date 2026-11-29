@@ -1,0 +1,23 @@
+const fs=require('node:fs'),path=require('node:path');
+const base=__dirname,dir=path.join(base,'extension');
+const css=fs.readFileSync(path.join(dir,'app.css'),'utf8');
+const names=['core.js','knowledge.js','quizzes.js','app.js'];
+const js=names.map(f=>fs.readFileSync(path.join(dir,f),'utf8')).join('\n;\n');
+const fragment=`<div id="study408-app" lang="zh-CN"></div>\n<style>\n${css}\n</style>\n<script>\n${js}\n</script>\n`;
+if(Buffer.byteLength(fragment)>1024*1024)throw new Error('Inline visualization exceeds 1MiB');
+
+const shell=fs.readFileSync(path.join(dir,'shell.css'),'utf8');
+const wrapper='<!doctype html>\n<html lang="zh-CN" class="s408-document"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>408研习室</title><style>'+shell+'</style></head><body>'+fragment+'</body></html>\n';
+fs.mkdirSync(path.join(base,'dist'),{recursive:true});
+fs.writeFileSync(path.join(base,'index.html'),wrapper,'utf8');
+fs.writeFileSync(path.join(base,'dist','408-study-offline.html'),wrapper,'utf8');
+const d=require('./extension/knowledge.js'),q=require('./extension/quizzes.js');
+if(d.points.length<280||d.chapters.length<45||q.length<64)throw new Error('Coverage check failed');
+if(new Set(d.points.map(p=>p.id)).size!==d.points.length)throw new Error('Duplicate knowledge IDs');
+if(d.points.some(p=>!p.title||!p.core||!p.trap||!p.question||!p.answer||!d.chapters.some(c=>c.id===p.chapter)))throw new Error('Incomplete knowledge card');
+if(q.some(q=>q.options.length!==4||!Number.isInteger(q.answer)||q.answer<0||q.answer>3||!d.points.some(p=>p.id===q.point)))throw new Error('Invalid question');
+const m=JSON.parse(fs.readFileSync(path.join(dir,'manifest.json'),'utf8'));
+if(m.permissions?.length||m.host_permissions?.length)throw new Error('Unexpected extension permission');
+if(/<script(?!\s+src=)[\s>]/i.test(fs.readFileSync(path.join(dir,'index.html'),'utf8')))throw new Error('Inline script in extension page');
+if(names.some(f=>/\b(?:fetch|XMLHttpRequest|WebSocket)\s*\(/.test(fs.readFileSync(path.join(dir,f),'utf8'))))throw new Error('Unexpected network dependency');
+console.log(JSON.stringify({points:d.points.length,chapters:d.chapters.length,questions:q.length,inlineBytes:Buffer.byteLength(fragment),subjects:d.subjects.map(s=>({subject:s.name,points:d.points.filter(p=>p.subject===s.id).length})),extensionPermissions:0},null,2));

@@ -1,0 +1,11 @@
+{
+  "name": "408-study-room",
+  "version": "1.0.0",
+  "private": true,
+  "description": "408研习室：四科离线交互复习工具",
+  "scripts": {
+    "build": "node build.cjs",
+    "test": "node --test tests/core.test.cjs"
+  },
+  "engines": { "node": ">=20" }
+}
