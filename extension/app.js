@@ -2,17 +2,21 @@
 'use strict';
 const root=document.getElementById('study408-app');
 if(!root)return;
-const D=globalThis.STUDY408_DATA,Q=globalThis.STUDY408_QUIZZES,C=globalThis.Study408Core;
-const N=D.points.length,KEY=['408','study','progress','v1'].join(':'),VERSION='408-core-1',labels=['未学习','学习中','已掌握'];
+const D=globalThis.KAOYAN_DATA,Q=D.questions,C=globalThis.Study408Core,K=globalThis.KaoyanCore,P=globalThis.KaoyanPractice;
+const N=D.points.length,KEY=['408','study','progress','v1'].join(':'),VERSION=D.version,labels=['未学习','学习中','已掌握'];
 const E=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const subj=id=>D.subjects.find(s=>s.id===id),chapter=id=>D.chapters.find(c=>c.id===id);
 const pointIndex=id=>D.points.findIndex(p=>p.id===id);
+const course=id=>D.courses.find(c=>c.id===id),belongs=p=>S.course==='all'||subj(p.subject)?.course===S.course;
+const branches=()=>D.subjects.filter(s=>S.course==='all'||s.course===S.course);
+const courseName=()=>course(S.course)?.name||'全部四科';
 const el=id=>root.querySelector('#'+id);
 const today=()=>{const d=new Date();return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000);};
 const shuffle=a=>{const b=[...a];for(let i=b.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[b[i],b[j]]=[b[j],b[i]];}return b;};
-const fresh=()=>({p:Array(N).fill(0),f:[],t:Array(N).fill(0),n:{},w:[],attempts:0,correct:0,view:'map',subject:'all',chapter:'all',query:'',filter:'all',stars:false,selected:0,lab:'sort'});
+const fresh=()=>({p:Array(N).fill(0),f:[],t:Array(N).fill(0),n:{},w:[],attempts:0,correct:0,view:'map',course:'all',subject:'all',chapter:'all',query:'',filter:'all',stars:false,selected:0,lab:'sort',practice:{words:[],completed:[]}});
 function unpack(raw){
  const s=fresh();if(!raw||typeof raw!=='object')return s;
+ if(raw.z===1)raw={...raw,f:typeof raw.f==='string'?[...raw.f].flatMap((v,i)=>v==='1'?[i]:[]):[],t:typeof raw.t==='string'?raw.t.split(',').map(v=>v?parseInt(v,36):0):[],w:typeof raw.w==='string'?[...raw.w].flatMap((v,i)=>v==='1'&&Q[i]?[Q[i].id]:[]):[]};
  const p=typeof raw.p==='string'?raw.p.split('').map(Number):raw.p;
  if(Array.isArray(p))s.p=Array.from({length:N},(_,i)=>[0,1,2].includes(p[i])?p[i]:0);
  const indexes=a=>Array.isArray(a)?[...new Set(a.filter(i=>Number.isInteger(i)&&i>=0&&i<N))]:[];
@@ -22,53 +26,60 @@ function unpack(raw){
  s.w=Array.isArray(raw.w)?[...new Set(raw.w.filter(id=>Q.some(q=>q.id===id)))]:[];
  for(const k of ['attempts','correct'])s[k]=Number.isInteger(raw[k])&&raw[k]>=0?Math.min(raw[k],100000000):0;
  s.correct=Math.min(s.correct,s.attempts);
- if(['map','library','review','quiz','labs','backup'].includes(raw.view))s.view=raw.view;
+ if(['map','library','review','quiz','practice','labs','backup'].includes(raw.view))s.view=raw.view;
+ if(raw.course==='all'||course(raw.course))s.course=raw.course;
  if(raw.subject==='all'||subj(raw.subject))s.subject=raw.subject;
  if(raw.chapter==='all'||chapter(raw.chapter))s.chapter=raw.chapter;
+ if(s.subject!=='all'&&s.course!=='all'&&subj(s.subject).course!==s.course){s.subject='all';s.chapter='all';}
+ if(s.chapter!=='all'&&s.subject!=='all'&&chapter(s.chapter).subject!==s.subject)s.chapter='all';
+ if(s.chapter!=='all'&&s.course!=='all'&&subj(chapter(s.chapter).subject).course!==s.course)s.chapter='all';
  if(['all','0','1','2'].includes(raw.filter))s.filter=raw.filter;
  if(Number.isInteger(raw.selected)&&raw.selected>=0&&raw.selected<N)s.selected=raw.selected;
- if(['sort','binary','cache','page','subnet','tcp'].includes(raw.lab))s.lab=raw.lab;
+ if(['sort','binary','cache','page','subnet','tcp','tangent','integral','normal'].includes(raw.lab))s.lab=raw.lab;
+ const vocab=D.english.vocabulary.map(x=>x.id),completed=[...D.english.sentences.map(x=>'sentence:'+x.id),...D.english.readings.map(x=>'reading:'+x.id),...D.english.writing.map(x=>'writing:'+x.id),...D.politics.materials.map(x=>'material:'+x.id)];
+ s.practice={words:Array.isArray(raw.practice?.words)?[...new Set(raw.practice.words.filter(id=>vocab.includes(id)))]:[],completed:Array.isArray(raw.practice?.completed)?[...new Set(raw.practice.completed.filter(id=>completed.includes(id)))]:[]};
  s.query=typeof raw.query==='string'?raw.query.slice(0,120):'';s.stars=raw.stars===true;
  return s;
 }
 const pack=s=>({...s,p:s.p.join('')});
+const hostPack=s=>({...pack(s),z:1,f:s.p.map((_,i)=>s.f.includes(i)?'1':'0').join(''),t:s.t.map(n=>n?n.toString(36):'').join(','),w:Q.map(q=>s.w.includes(q.id)?'1':'0').join('')});
 function hostData(w){return w?.privateContent?.study408||w?.study408||null;}
 let stored=null;try{stored=JSON.parse(localStorage.getItem(KEY)||'null');}catch(_e){}
 let S=unpack(hostData(window.openai?.widgetState)||stored),page=0,toast='',saveMessage='当前设备 · 可备份',answerOpen=false;
-const drafts=new Map();let review={ids:[],index:0,show:false,mode:'weak',subject:'all'},quiz={items:[],index:0,selected:null,checked:false,correct:0,history:[],subject:'all',wrongOnly:false};
+const drafts=new Map();let review={ids:[],index:0,show:false,mode:'weak',subject:'all'},quiz={items:[],index:0,selected:[],checked:false,correct:0,history:[],subject:'all',wrongOnly:false};
 let searchTimer,labResult=null,labError='',labStep=0;
-const labForms={sort:{array:'42,18,33,9,27,15',algorithm:'bubble'},binary:{array:'1,5,9,13,21,34,55',target:'21'},cache:{address:'0x12345678',bits:'32',block:'64',sets:'64',ways:'4'},page:{sequence:'7,0,1,2,0,3,0,4,2,3,0,3,2',capacity:'3',algorithm:'LRU'},subnet:{ip:'192.168.1.130',prefix:'26'},tcp:{rounds:'16',threshold:'8',eventRound:'8',eventKind:'timeout',model:'reno'}};
+const labForms={sort:{array:'42,18,33,9,27,15',algorithm:'bubble'},binary:{array:'1,5,9,13,21,34,55',target:'21'},cache:{address:'0x12345678',bits:'32',block:'64',sets:'64',ways:'4'},page:{sequence:'7,0,1,2,0,3,0,4,2,3,0,3,2',capacity:'3',algorithm:'LRU'},subnet:{ip:'192.168.1.130',prefix:'26'},tcp:{rounds:'16',threshold:'8',eventRound:'8',eventKind:'timeout',model:'reno'},tangent:{function:'square',x:'1'},integral:{function:'square',a:'0',b:'1',steps:'24'},normal:{z:'1.96'}};
 function save(){
  const snapshot=pack(S);let local=false;
  try{localStorage.setItem(KEY,JSON.stringify(snapshot));local=true;}catch(_e){}
  saveMessage=local?'已保存在当前设备':'当前会话记录 · 建议备份';
- if(window.openai?.setWidgetState){try{Promise.resolve(window.openai.setWidgetState({modelContent:{tool:'408研习室',subject:S.subject,currentKnowledge:D.points[S.selected]?.title,mastered:S.p.filter(x=>x===2).length,total:N},privateContent:{study408:snapshot}})).then(()=>{saveMessage='学习记录已保存';const n=el('save-message');if(n)n.textContent=saveMessage;}).catch(()=>{});}catch(_e){}}
+ if(window.openai?.setWidgetState){try{Promise.resolve(window.openai.setWidgetState({modelContent:{tool:'考研学习室',course:courseName(),subject:S.subject,currentKnowledge:D.points[S.selected]?.title,mastered:S.p.filter(x=>x===2).length,total:N},privateContent:{study408:hostPack(S)}})).then(()=>{saveMessage='学习记录已保存';const n=el('save-message');if(n)n.textContent=saveMessage;}).catch(()=>{});}catch(_e){}}
  const n=el('save-message');if(n)n.textContent=saveMessage;
 }
 const button=(text,action,value='',cls='',extra='')=>`<button type="button" class="s-btn ${cls}" data-action="${action}" data-value="${E(value)}" ${extra}>${text}</button>`;
 const status=i=>`<span class="s-status" data-level="${S.p[i]}">${labels[S.p[i]]}</span>`;
-function subjectOptions(value='all'){return `<option value="all" ${value==='all'?'selected':''}>全部四科</option>`+D.subjects.map(s=>`<option value="${s.id}" ${value===s.id?'selected':''}>${s.name}</option>`).join('');}
+function subjectOptions(value='all'){return `<option value="all" ${value==='all'?'selected':''}>全部分支</option>`+branches().map(s=>`<option value="${s.id}" ${value===s.id?'selected':''}>${s.name}</option>`).join('');}
 function intro(eye,title,text,action=''){return `<div class="s-intro"><div><div class="s-eyebrow">${eye}</div><h1>${title}</h1><p>${text}</p></div>${action}</div>`;}
 function render(preserve=true){
  let focus=null;if(preserve){const a=root.querySelector(':focus');if(a)focus={id:a.id,action:a.dataset.action,value:a.dataset.value,start:a.selectionStart,end:a.selectionEnd};}
- const nav=[['map','知识地图'],['library','知识卡片'],['review','记忆复习'],['quiz','随堂练习'],['labs','交互实验室']];
- root.innerHTML=`<div class="s-shell"><header class="s-header"><div class="s-brand"><div class="s-logo" aria-hidden="true">408</div><div><strong>研习室</strong><div class="s-small">四科知识 · 从理解到掌握</div></div></div><div class="s-row"><span class="s-save"><span class="s-dot" aria-hidden="true"></span><span id="save-message">${E(saveMessage)}</span></span>${button('备份与恢复','nav','backup')}</div></header><nav class="s-nav" aria-label="学习工具">${nav.map(([v,t])=>`<button type="button" data-action="nav" data-value="${v}" ${S.view===v?'aria-current="page"':''}>${t}</button>`).join('')}</nav><main class="s-main">${toast?`<div class="s-toast" role="status">${E(toast)}</div>`:''}${S.view==='map'?mapView():S.view==='library'?libraryView():S.view==='review'?reviewView():S.view==='quiz'?quizView():S.view==='labs'?labsView():backupView()}</main><footer class="s-footer"><span>${N}个核心知识点 · ${D.chapters.length}个章节 · ${Q.length}道原创选择题 · 离线可用</span><span>四科主干整理，年度范围以正式大纲为准</span></footer></div>`;
+ const nav=[['map','学习总览'],['library','知识卡片'],['review','记忆复习'],['quiz','随堂练习'],['practice','专项训练'],['labs','交互实验室']];
+ root.innerHTML=`<div class="s-shell"><header class="s-header"><div class="s-brand"><div class="s-logo" aria-hidden="true">研</div><div><strong>考研学习室</strong><div class="s-small">数学一 · 英语一 · 408 · 政治</div></div></div><div class="s-row"><span class="s-save"><span class="s-dot" aria-hidden="true"></span><span id="save-message">${E(saveMessage)}</span></span>${button('备份与恢复','nav','backup')}</div></header><div class="s-course-tabs" role="group" aria-label="考试科目">${button('全科总览','course','all','',`aria-pressed="${S.course==='all'}"`)}${D.courses.map(c=>button(c.name,'course',c.id,'',`aria-pressed="${S.course===c.id}"`)).join('')}</div><nav class="s-nav" aria-label="学习工具">${nav.map(([v,t])=>`<button type="button" data-action="nav" data-value="${v}" ${S.view===v?'aria-current="page"':''}>${t}</button>`).join('')}</nav><main class="s-main">${toast?`<div class="s-toast" role="status">${E(toast)}</div>`:''}${S.view==='map'?mapView():S.view==='library'?libraryView():S.view==='review'?reviewView():S.view==='quiz'?quizView():S.view==='practice'?practiceView():S.view==='labs'?labsView():backupView()}</main><footer class="s-footer"><span>${N}个核心知识点 · ${D.chapters.length}个章节 · ${Q.length}道原创选择题 · 离线可用</span><span>全科主干版 · 年度范围以正式大纲为准</span></footer></div>`;
  if(focus){const a=focus.id?el(focus.id):[...root.querySelectorAll('button[data-action]')].find(n=>n.dataset.action===focus.action&&n.dataset.value===focus.value);if(a){a.focus({preventScroll:true});if(typeof focus.start==='number'&&a.setSelectionRange)try{a.setSelectionRange(focus.start,focus.end);}catch(_e){}}}
 }
 function mapView(){
- const mastered=S.p.filter(x=>x===2).length,learning=S.p.filter(x=>x===1).length;
- return intro('YOUR KNOWLEDGE ATLAS','把408，学成一张网。',`已掌握 ${mastered}/${N} 个，${learning} 个正在学习。展开章节进入知识点，或从未掌握内容开始复习。`,button('开始记忆复习 →','quick-review','','s-btn-primary'))+
- `<div class="s-subjects">${D.subjects.map(s=>{const ids=D.points.map((p,i)=>p.subject===s.id?i:-1).filter(i=>i>=0),done=ids.filter(i=>S.p[i]===2).length;return `<button type="button" class="s-subject s-${s.id}" data-action="subject" data-value="${s.id}" aria-label="进入${s.name}，已掌握${done}个，共${ids.length}个"><span class="s-subject-title">${s.short}</span><span class="s-subject-count"><strong>${done}</strong><span class="s-small">/ ${ids.length} 已掌握</span></span><div class="s-track" aria-hidden="true"><span style="width:${done/ids.length*100}%"></span></div><span class="s-small">${s.tag}</span></button>`;}).join('')}</div>`+
- `<div class="s-row s-between s-section-heading"><h2>四科知识地图</h2><div class="s-legend">${labels.map((l,i)=>`<span class="s-status" data-level="${i}">${l}</span>`).join('')}</div></div><div class="s-map">${D.subjects.map(s=>`<section class="s-map-col s-${s.id}"><h3>${s.short}<span class="s-small">${D.chapters.filter(c=>c.subject===s.id).length}章</span></h3>${D.chapters.filter(c=>c.subject===s.id).map(c=>{const ids=D.points.map((p,i)=>p.chapter===c.id?i:-1).filter(i=>i>=0),done=ids.filter(i=>S.p[i]===2).length;return `<details class="s-chapter"><summary>${E(c.title)} <span class="s-small">${done}/${ids.length}</span></summary><div class="s-chapter-items">${ids.map(i=>`<button type="button" class="s-node" data-level="${S.p[i]}" data-action="point" data-value="${i}" aria-label="${E(D.points[i].title)}，${labels[S.p[i]]}"><span class="s-node-dot" aria-hidden="true"></span><span>${E(D.points[i].title)}</span></button>`).join('')}</div></details>`;}).join('')}</section>`).join('')}</div>`+
- `<details class="s-scope"><summary>关于覆盖范围、内容来源与保存方式</summary><p>按408四科的基础概念、算法、计算方法与综合联系编排。卡片为复习解释与自测，不是教材全文，也不冒称某年度官方最新完整大纲；安全等少量关联内容用于补充。</p><p>技术核对参考：MIT 6.006算法课程、CMU 15-213、OSTEP、IEEE 754相关资料，以及IPv4/IPv6、TCP、DNS等RFC。选择题均为本工具原创自测，非历年真题。</p><p>掌握度、收藏、错题与笔记保存在当前设备或对话宿主支持的状态中。不同浏览器、扩展与对话之间不会自动同步，可用备份迁移。笔记总计最多2000字，以保证对话状态能够保存。</p></details>`;
+ const pool=D.points.map((p,i)=>({p,i})).filter(({p})=>belongs(p)),mastered=pool.filter(({i})=>S.p[i]===2).length,learning=pool.filter(({i})=>S.p[i]===1).length,current=course(S.course);
+ const courses=`<div class="s-subjects s-course-cards">${D.courses.map(c=>{const ids=D.points.map((p,i)=>subj(p.subject).course===c.id?i:-1).filter(i=>i>=0),done=ids.filter(i=>S.p[i]===2).length;return `<button type="button" class="s-subject s-course-${c.id}" data-action="course" data-value="${c.id}" aria-label="进入${c.name}，已掌握${done}个，共${ids.length}个"><span class="s-eyebrow">${c.code}</span><span class="s-subject-title">${c.name}</span><span class="s-subject-count"><strong>${done}</strong><span class="s-small">/ ${ids.length} 已掌握</span></span><div class="s-track" aria-hidden="true"><span style="width:${done/ids.length*100}%"></span></div><span class="s-small">${c.tag}</span></button>`;}).join('')}</div>`;
+ const overview=current?`<div class="s-row s-between s-section-heading"><h2>${current.name}知识地图</h2><div class="s-legend">${labels.map((l,i)=>`<span class="s-status" data-level="${i}">${l}</span>`).join('')}</div></div><div class="s-map s-full-map">${branches().map(s=>`<section class="s-map-col s-${s.id}"><h3>${E(s.short)}<span class="s-small">${D.chapters.filter(c=>c.subject===s.id).length}章</span></h3>${D.chapters.filter(c=>c.subject===s.id).map(c=>{const ids=D.points.map((p,i)=>p.chapter===c.id?i:-1).filter(i=>i>=0),done=ids.filter(i=>S.p[i]===2).length;return `<details class="s-chapter"><summary>${E(c.title)} <span class="s-small">${done}/${ids.length}</span></summary><div class="s-chapter-items">${ids.map(i=>`<button type="button" class="s-node" data-level="${S.p[i]}" data-action="point" data-value="${i}" aria-label="${E(D.points[i].title)}，${labels[S.p[i]]}"><span class="s-node-dot" aria-hidden="true"></span><span>${E(D.points[i].title)}</span></button>`).join('')}</div></details>`;}).join('')}</section>`).join('')}</div>`:`<h2 class="s-section-heading">四门科目，各有学习路径。</h2><div class="s-training-grid">${D.courses.map(c=>`<section class="s-panel"><div class="s-row s-between"><h3>${c.name}</h3><span class="s-small">${D.chapters.filter(ch=>subj(ch.subject).course===c.id).length}章</span></div><p class="s-small s-gap">${c.description}</p><ol class="s-route">${c.route.map(x=>`<li>${E(x)}</li>`).join('')}</ol>${button('进入'+c.name+' →','course',c.id)}</section>`).join('')}</div>`;
+ return intro('YOUR STUDY ROOM',current?'把'+current.name+'，学成一张网。':'一间学习室，串起四门考试。',`${current?current.name:'全科'}已掌握 ${mastered}/${pool.length} 个知识点，${learning} 个正在学习。先选科目，再按章节理解、回忆和练习。`,button('开始记忆复习 →','quick-review','','s-btn-primary'))+(current?'':courses)+`<div class="s-notice s-scope-note">${current?.id==='politics'?'政治模块提供基础理论、历史线索与材料方法；年度时政和大纲变动请按目标年份核对官方资料。':current?.id==='english'?`英语专项含${D.english.vocabulary.length}个精选词、${D.english.sentences.length}个原创长难句、${D.english.readings.length}篇原创短文和${D.english.writing.length}个写作任务；不是5500词或历年真题全集。`:'全科主干版：提供知识体系和原创训练，覆盖范围与实际数量透明；不代替教材全文、完整词表或年度考试大纲。'}</div>`+overview+`<details class="s-scope"><summary>覆盖范围、年度资料与学习记录</summary><p>基础内容版本：${D.updated}。数学一按高等数学、线性代数、概率统计组织；英语一按词句、阅读、翻译写作组织；408保留原四科；政治按基础理论与时政材料方法组织。没有收录商业教辅全文或完整历年真题，不声称穷尽所有考点。</p><p>年度范围、考试安排和正式资料请核对<a href="https://yz.chsi.com.cn/" target="_blank" rel="noopener noreferrer">中国研究生招生信息网</a>及教育部教育考试院、正式考试大纲。本站无自动抓取时政和在线评分；原创阅读不等同正式试卷篇幅。</p><p>学习进度保存在本设备或对话宿主支持的状态中，不同浏览器、扩展和网页不会自动同步。可导入旧408备份，并用新版JSON迁移四科记录；笔记单条500字、总计2000字。专项写作与材料回答的草稿仅留在本次会话，重要内容请自行复制。</p><p>建议先建立章节框架，再做主动回忆与错题复盘；政治多选以完整答案集合判分，练习结果不预测考试分数。</p></details>`;
 }
-function filtered(){const q=S.query.trim().toLowerCase();return D.points.map((p,i)=>({p,i})).filter(({p,i})=>(S.subject==='all'||p.subject===S.subject)&&(S.chapter==='all'||p.chapter===S.chapter)&&(S.filter==='all'||S.p[i]===Number(S.filter))&&(!S.stars||S.f.includes(i))&&(!q||[p.title,p.core,p.formula,p.trap,chapter(p.chapter).title,subj(p.subject).name].join(' ').toLowerCase().includes(q)));}
+function practiceView(){return intro('FOCUSED PRACTICE',courseName()+' · 把理解变成输出。','用专项练习训练词句、阅读、写作与材料分析。参考答案用于核对，不代替教师批改。')+P.render({D,S,E,B:button});}
+function filtered(){const q=S.query.trim().toLowerCase();return D.points.map((p,i)=>({p,i})).filter(({p,i})=>belongs(p)&&(S.subject==='all'||p.subject===S.subject)&&(S.chapter==='all'||p.chapter===S.chapter)&&(S.filter==='all'||S.p[i]===Number(S.filter))&&(!S.stars||S.f.includes(i))&&(!q||[p.title,p.core,p.formula,p.trap,chapter(p.chapter).title,subj(p.subject).name].join(' ').toLowerCase().includes(q)));}
 function libraryView(){
  const results=filtered(),pages=Math.max(1,Math.ceil(results.length/8));page=Math.min(page,pages-1);
  if(results.length&&!results.some(x=>x.i===S.selected))S.selected=results[page*8].i;
  const chosen=results.length?D.points[S.selected]:null;
  return intro('KNOWLEDGE LIBRARY','每个知识点，都有落点。','读概念、看条件、查易错，再合上答案试着回忆。搜索覆盖标题、正文、公式和章节。')+
- `<div class="s-controls"><label class="s-field s-field-wide" for="knowledge-search">搜索知识点<input id="knowledge-search" type="search" placeholder="试试：补码、KMP、缺页、TCP" value="${E(S.query)}" maxlength="120" autocomplete="off"></label><label class="s-field" for="subject-filter">科目<select id="subject-filter">${subjectOptions(S.subject)}</select></label><label class="s-field" for="chapter-filter">章节<select id="chapter-filter"><option value="all">全部章节</option>${D.chapters.filter(c=>S.subject==='all'||c.subject===S.subject).map(c=>`<option value="${c.id}" ${S.chapter===c.id?'selected':''}>${E(c.title)}</option>`).join('')}</select></label><label class="s-field" for="status-filter">掌握度<select id="status-filter"><option value="all">全部状态</option>${labels.map((l,i)=>`<option value="${i}" ${S.filter===String(i)?'selected':''}>${l}</option>`).join('')}</select></label>${button(S.stars?'★ 仅看收藏':'☆ 收藏','toggle-stars','','',`aria-pressed="${S.stars}"`)}${button('清除筛选','clear-filter')}</div>`+
+ `<div class="s-controls"><label class="s-field s-field-wide" for="knowledge-search">搜索知识点<input id="knowledge-search" type="search" placeholder="试试：极限、长难句、TCP、矛盾" value="${E(S.query)}" maxlength="120" autocomplete="off"></label><label class="s-field" for="subject-filter">分支<select id="subject-filter">${subjectOptions(S.subject)}</select></label><label class="s-field" for="chapter-filter">章节<select id="chapter-filter"><option value="all">全部章节</option>${D.chapters.filter(c=>(S.course==='all'||subj(c.subject).course===S.course)&&(S.subject==='all'||c.subject===S.subject)).map(c=>`<option value="${c.id}" ${S.chapter===c.id?'selected':''}>${E(c.title)}</option>`).join('')}</select></label><label class="s-field" for="status-filter">掌握度<select id="status-filter"><option value="all">全部状态</option>${labels.map((l,i)=>`<option value="${i}" ${S.filter===String(i)?'selected':''}>${l}</option>`).join('')}</select></label>${button(S.stars?'★ 仅看收藏':'☆ 收藏','toggle-stars','','',`aria-pressed="${S.stars}"`)}${button('清除筛选','clear-filter')}</div>`+
  `<div class="s-library"><aside aria-label="知识点检索结果"><div class="s-results-meta" aria-live="polite"><span>找到 ${results.length} 个知识点</span><span>${page+1}/${pages}</span></div><div class="s-results">${results.slice(page*8,page*8+8).map(({p,i})=>`<button type="button" class="s-result" data-action="select-point" data-value="${i}" aria-pressed="${S.selected===i}"><strong>${S.f.includes(i)?'★ ':''}${E(p.title)}</strong><span class="s-result-meta">${status(i)}<span class="s-small">${E(subj(p.subject).short)}</span></span></button>`).join('')||'<div class="s-empty">没有匹配的知识点。试试更短的关键词，或清除筛选。</div>'}</div><div class="s-pagination">${button('← 上一页','list-page',page-1,'',page<=0?'disabled':'')}<span class="s-small">每页8项</span>${button('下一页 →','list-page',page+1,'',page>=pages-1?'disabled':'')}</div></aside><div class="s-detail">${chosen?detailView(S.selected):'<div class="s-panel s-empty">调整筛选条件后，在这里阅读知识卡片。</div>'}</div></div>`;
 }
 function detailView(i){
@@ -80,17 +91,17 @@ function reviewView(){
  let body='';
  if(active){const i=review.ids[review.index],p=D.points[i];body=`<div class="s-panel s-center-card"><div class="s-row s-between"><span class="s-badge">${E(subj(p.subject).short)} · ${E(chapter(p.chapter).title)}</span><span class="s-small s-mono">${review.index+1} / ${review.ids.length}</span></div><div class="s-flash"><div class="s-content-label">${review.show?'ANSWER / 参考回答':'RECALL / 先回忆，再翻面'}</div><h2>${E(p.question)}</h2>${review.show?`<div class="s-reveal"><p>${E(p.answer)}</p>${p.formula?`<div class="s-formula" style="margin-top:14px">${E(p.formula)}</div>`:''}<p class="s-small" style="margin-top:12px">易错：${E(p.trap)}</p></div>`:button('翻开答案','review-flip','','s-btn-primary')}</div>${review.show?`<div class="s-review-actions">${button('忘记了 · 今天再看','review-rate','0')}${button('需巩固 · 1天后','review-rate','1')}${button('记住了 · 4天后','review-rate','2','','')}</div>`:'<p class="s-small">先完整作答，再用三个按钮评价自己。这里的评价会更新掌握度。</p>'}</div>`;}
  else body=`<div class="s-panel s-center-card s-empty"><h2>${review.ids.length?'本轮复习结束':'让回忆先于阅读。'}</h2><p style="margin:12px 0 20px">${review.ids.length?'记录已更新。可重新选择范围，开始下一轮。':'每轮最多10张卡片，可选未掌握、今日到期或收藏。'}</p>${button('开始一轮复习 →','review-start','','s-btn-primary')}</div>`;
- return intro('ACTIVE RECALL','把“看过”变成“想得起来”。','翻面后自评；复习间隔是轻量提醒，不代表经过验证的个体化记忆预测。')+`<div class="s-controls"><label class="s-field" for="review-subject">复习科目<select id="review-subject">${subjectOptions(review.subject)}</select></label><label class="s-field" for="review-mode">复习范围<select id="review-mode">${[['weak','未掌握'],['due','今日到期'],['stars','我的收藏'],['all','全部知识点']].map(([v,t])=>`<option value="${v}" ${review.mode===v?'selected':''}>${t}</option>`).join('')}</select></label>${button('开始 / 换一轮','review-start')}</div>${body}`;
+ return intro('ACTIVE RECALL','把“看过”变成“想得起来”。','翻面后自评；复习间隔是轻量提醒，不代表经过验证的个体化记忆预测。')+`<div class="s-controls"><label class="s-field" for="review-subject">复习分支<select id="review-subject">${subjectOptions(review.subject)}</select></label><label class="s-field" for="review-mode">复习范围<select id="review-mode">${[['weak','未掌握'],['due','今日到期'],['stars','我的收藏'],['all','全部知识点']].map(([v,t])=>`<option value="${v}" ${review.mode===v?'selected':''}>${t}</option>`).join('')}</select></label>${button('开始 / 换一轮','review-start')}</div>${body}`;
 }
 function quizView(){
- const running=quiz.items.length&&quiz.index<quiz.items.length;
- const top=intro('PRACTICE & FEEDBACK','用一道题，找到一个盲点。',`共${Q.length}道原创自测题，非历年真题。答错自动加入错题；再次答对会从错题本移出。`)+`<div class="s-controls"><label class="s-field" for="quiz-subject">练习科目<select id="quiz-subject">${subjectOptions(quiz.subject)}</select></label><label class="s-field" for="quiz-mode">练习范围<select id="quiz-mode"><option value="all" ${!quiz.wrongOnly?'selected':''}>全部题目</option><option value="wrong" ${quiz.wrongOnly?'selected':''}>仅错题（${S.w.length}）</option></select></label>${button('抽取一轮10题','quiz-start')}</div>`;
- if(!running){return top+`<div class="s-panel s-center-card s-empty"><h2>${quiz.items.length?'本轮答对 '+quiz.correct+' / '+quiz.items.length:'从检测理解开始。'}</h2><p style="margin:12px 0 20px">${quiz.items.length?'已保存本轮作答结果，可进入错题范围继续练习。':'每题提交后展示解析，并可跳转到对应知识卡片。'}</p>${button('开始练习 →','quiz-start','','s-btn-primary')}<p class="s-small" style="margin-top:18px">累计作答 ${S.attempts} 次 · 答对 ${S.correct} 次 · 待复习错题 ${S.w.length} 道</p></div>`;}
- const q=Q.find(x=>x.id===quiz.items[quiz.index]);
- return top+`<section class="s-panel s-center-card" aria-label="选择题"><div class="s-row s-between"><span class="s-badge">${E(subj(q.subject).name)}</span><span class="s-small s-mono">${quiz.index+1} / ${quiz.items.length} · 已答对 ${quiz.correct}</span></div><h2 style="margin-top:20px">${E(q.question)}</h2><div class="s-quiz-options">${q.options.map((o,i)=>`<button type="button" class="s-option ${quiz.selected===i?'is-chosen':''} ${quiz.checked&&i===q.answer?'is-correct':''} ${quiz.checked&&quiz.selected===i&&i!==q.answer?'is-wrong':''}" data-action="quiz-option" data-value="${i}" aria-pressed="${quiz.selected===i}" ${quiz.checked?'disabled':''}><span>${String.fromCharCode(65+i)}</span><span>${E(o)}${quiz.checked&&i===q.answer?' ✓':''}${quiz.checked&&quiz.selected===i&&i!==q.answer?' ×':''}</span></button>`).join('')}</div>${quiz.checked?`<div class="s-feedback" role="status"><strong>${quiz.selected===q.answer?'回答正确':'这题需要再巩固'} · 正确答案 ${String.fromCharCode(65+q.answer)}</strong>${E(q.explanation)}</div><div class="s-row s-between">${button('复习对应知识点','point',pointIndex(q.point))}${button(quiz.index===quiz.items.length-1?'查看本轮结果':'下一题 →','quiz-next','','s-btn-primary')}</div>`:button('检查答案','quiz-check','','s-btn-primary',quiz.selected===null?'disabled':'')}</section>`;
+ const running=quiz.items.length&&quiz.index<quiz.items.length,bank=Q.filter(belongs),wrong=bank.filter(q=>S.w.includes(q.id)).length;
+ const top=intro('PRACTICE & FEEDBACK','用一道题，找到一个盲点。',`${courseName()}范围有${bank.length}道原创题。单选或多选以题目标识为准；多选必须选全且无多选，提交后展示解析。`)+`<div class="s-controls"><label class="s-field" for="quiz-subject">练习分支<select id="quiz-subject">${subjectOptions(quiz.subject)}</select></label><label class="s-field" for="quiz-mode">练习范围<select id="quiz-mode"><option value="all" ${!quiz.wrongOnly?'selected':''}>全部题目</option><option value="wrong" ${quiz.wrongOnly?'selected':''}>仅错题（${wrong}）</option></select></label>${button('抽取一轮10题','quiz-start')}</div>`;
+ if(!running)return top+`<div class="s-panel s-center-card s-empty"><h2>${quiz.items.length?'本轮答对 '+quiz.correct+' / '+quiz.items.length:'从检测理解开始。'}</h2><p class="s-gap">每题可跳转到对应知识点。答错加入错题，再次答对移出；练习成绩不预测正式考试分数。</p>${button('开始练习 →','quiz-start','','s-btn-primary')}<p class="s-small s-gap">全科累计作答 ${S.attempts} 次 · 答对 ${S.correct} 次 · 当前科目待复习错题 ${wrong} 道</p></div>`;
+ const q=Q.find(x=>x.id===quiz.items[quiz.index]),answer=Array.isArray(q.answer)?q.answer:[q.answer],selected=Array.isArray(quiz.selected)?quiz.selected:[],correct=K.grade(answer,selected),multi=answer.length>1;
+ return top+`<section class="s-panel s-center-card" aria-label="选择题"><div class="s-row s-between"><span class="s-badge">${E(subj(q.subject).name)} · ${multi?'多选题':'单选题'}</span><span class="s-small s-mono">${quiz.index+1} / ${quiz.items.length} · 已答对 ${quiz.correct}</span></div><h2 class="s-gap">${E(q.question)}</h2>${multi?'<p class="s-small">请选择所有正确选项；漏选、多选均不得分。</p>':''}<div class="s-quiz-options">${q.options.map((o,i)=>`<button type="button" class="s-option ${selected.includes(i)?'is-chosen':''} ${quiz.checked&&answer.includes(i)?'is-correct':''} ${quiz.checked&&selected.includes(i)&&!answer.includes(i)?'is-wrong':''}" data-action="quiz-option" data-value="${i}" aria-pressed="${selected.includes(i)}" ${quiz.checked?'disabled':''}><span>${String.fromCharCode(65+i)}</span><span>${E(o)}${quiz.checked&&answer.includes(i)?' ✓':''}${quiz.checked&&selected.includes(i)&&!answer.includes(i)?' ×':''}</span></button>`).join('')}</div>${quiz.checked?`<div class="s-feedback" role="status"><strong>${correct?'回答正确':'这题需要再巩固'} · 正确答案 ${answer.map(i=>String.fromCharCode(65+i)).join('、')}</strong>${E(q.explanation)}</div><div class="s-row s-between">${button('复习对应知识点','point',pointIndex(q.point))}${button(quiz.index===quiz.items.length-1?'查看本轮结果':'下一题 →','quiz-next','','s-btn-primary')}</div>`:button('检查答案','quiz-check','','s-btn-primary',!selected.length?'disabled':'')}</section>`;
 }
 
-const labNames={sort:['排序过程','数据结构'],binary:['折半查找','数据结构'],cache:['Cache地址','计算机组成'],page:['页面置换','操作系统'],subnet:['子网划分','计算机网络'],tcp:['TCP窗口','计算机网络']};
+const labNames={tangent:['导数与切线','数学一 · 高等数学'],integral:['定积分与近似','数学一 · 高等数学'],normal:['标准正态分布','数学一 · 概率统计'],sort:['排序过程','数据结构'],binary:['折半查找','数据结构'],cache:['Cache地址','计算机组成'],page:['页面置换','操作系统'],subnet:['子网划分','计算机网络'],tcp:['TCP窗口','计算机网络']};
 function inputField(id,label,value,type='text',extra=''){return `<label class="s-field" for="${id}">${label}<input id="${id}" name="${id}" value="${E(value)}" type="${type}" ${extra}></label>`;}
 function selectField(id,label,value,options){return `<label class="s-field" for="${id}">${label}<select id="${id}" name="${id}">${options.map(o=>{const [v,t]=Array.isArray(o)?o:[o,o];return `<option value="${E(v)}" ${String(value)===String(v)?'selected':''}>${E(t)}</option>`;}).join('')}</select></label>`;}
 function numbers(text){const a=String(text).trim().split(/[\s,，;；]+/);if(!a[0])throw new Error('请先输入数字序列');const n=a.map(Number);if(n.some(x=>!Number.isFinite(x)))throw new Error('序列包含无法识别的数');return n;}
@@ -99,7 +110,10 @@ function runLab(read=false){
  if(read)for(const k of Object.keys(f)){const n=el('lab-'+k);if(n)f[k]=n.value;}
  labError='';labStep=0;
  try{
-  for(const k of ['target','bits','block','sets','ways','capacity','prefix','rounds','threshold','eventRound'])if(k in f&&!String(f[k]).trim())throw new Error('请填写完整的数值参数');
+  for(const k of ['target','bits','block','sets','ways','capacity','prefix','rounds','threshold','eventRound','x','a','b','steps','z'])if(k in f&&!String(f[k]).trim())throw new Error('请填写完整的数值参数');
+  if(S.lab==='tangent')labResult=K.tangent(f.function,Number(f.x));
+  if(S.lab==='integral')labResult=K.integrate(f.function,Number(f.a),Number(f.b),Number(f.steps));
+  if(S.lab==='normal')labResult={probability:K.normalProbability(Number(f.z))};
   if(S.lab==='sort')labResult=C.sortTrace(numbers(f.array),f.algorithm);
   if(S.lab==='binary')labResult={...C.binaryTrace(numbers(f.array),Number(f.target)),array:numbers(f.array),target:Number(f.target)};
   if(S.lab==='cache')labResult=C.cacheAddress(f.address,Number(f.bits),Number(f.block),Number(f.sets));
@@ -109,21 +123,25 @@ function runLab(read=false){
  }catch(e){labResult=null;labError=e.message;}
 }
 function labsView(){
+ const mathIds=['tangent','integral','normal'],available=Object.keys(labNames).filter(id=>S.course==='all'||S.course==='math'&&mathIds.includes(id)||S.course==='cs'&&!mathIds.includes(id));
+ if(!available.length)return intro('INTERACTIVE LAB',courseName()+' · 用输出检验理解。','本科学习采用词句、阅读、写作或材料分析训练。')+button('进入专项训练 →','nav','practice','s-btn-primary');
+ if(!available.includes(S.lab)){S.lab=available[0];labResult=null;labError='';labStep=0;}
  if(!labResult&&!labError)runLab();
- const f=labForms[S.lab];let fields='';
+ const f=labForms[S.lab];let fields=mathIds.includes(S.lab)?globalThis.KaoyanMathLab.fields(S.lab,f,inputField,selectField):'';
  if(S.lab==='sort')fields=inputField('lab-array','数字序列（逗号分隔，2～14项）',f.array)+selectField('lab-algorithm','排序算法',f.algorithm,[['bubble','冒泡排序'],['insertion','直接插入'],['selection','简单选择']]);
  if(S.lab==='binary')fields=inputField('lab-array','非递减有序序列（最多20项）',f.array)+inputField('lab-target','查找目标',f.target,'number');
  if(S.lab==='cache')fields=inputField('lab-address','主存字节地址（十进制或0x）',f.address)+selectField('lab-bits','地址位数',f.bits,[16,32,48,64])+selectField('lab-block','块大小 / 字节',f.block,[16,32,64,128,256])+selectField('lab-sets','组数',f.sets,[1,8,16,32,64,128,256])+selectField('lab-ways','每组行数',f.ways,[1,2,4,8]);
  if(S.lab==='page')fields=inputField('lab-sequence','页面引用序列（0～999，最多50项）',f.sequence)+selectField('lab-capacity','页框数',f.capacity,[1,2,3,4,5,6,7,8])+selectField('lab-algorithm','置换算法',f.algorithm,['FIFO','LRU','OPT']);
  if(S.lab==='subnet')fields=inputField('lab-ip','IPv4地址',f.ip)+inputField('lab-prefix','CIDR前缀长度 / 0～32',f.prefix,'number','min="0" max="32"');
  if(S.lab==='tcp')fields=inputField('lab-rounds','展示RTT轮数 / 4～24',f.rounds,'number','min="4" max="24"')+inputField('lab-threshold','初始门限 / MSS',f.threshold,'number','min="2" max="64"')+inputField('lab-eventRound','事件轮次（0表示无）',f.eventRound,'number','min="0" max="24"')+selectField('lab-eventKind','事件类型',f.eventKind,[['timeout','超时'],['dup','三次重复ACK'],['none','无事件']])+selectField('lab-model','教材模型',f.model,[['reno','Reno简化'],['tahoe','Tahoe简化']]);
- return intro('INTERACTIVE LAB','让抽象过程，动起来。','改变参数、逐步推进，观察状态如何变化。计算结果可用于核对自己的手算。')+`<div class="s-lab-menu" aria-label="实验选择">${Object.entries(labNames).map(([id,[name]])=>button(name,'lab-select',id,'',`aria-pressed="${S.lab===id}"`)).join('')}</div><section class="s-panel"><div class="s-row s-between" style="margin-bottom:17px"><h2>${labNames[S.lab][0]}</h2><span class="s-badge">${labNames[S.lab][1]}</span></div><form id="lab-form" class="s-controls">${fields}<button type="submit" class="s-btn s-btn-primary">计算 / 重新开始</button></form>${labError?`<p class="s-error" role="alert">${E(labError)}</p>`:`<div class="s-lab-visual" aria-live="polite">${labVisual()}</div>`}</section>`;
+ return intro('INTERACTIVE LAB','让抽象过程，动起来。','改变参数、逐步推进，观察状态如何变化。计算结果可用于核对自己的手算。')+`<div class="s-lab-menu" aria-label="实验选择">${Object.entries(labNames).filter(([id])=>available.includes(id)).map(([id,[name]])=>button(name,'lab-select',id,'',`aria-pressed="${S.lab===id}"`)).join('')}</div><section class="s-panel"><div class="s-row s-between" style="margin-bottom:17px"><h2>${labNames[S.lab][0]}</h2><span class="s-badge">${labNames[S.lab][1]}</span></div><form id="lab-form" class="s-controls">${fields}<button type="submit" class="s-btn s-btn-primary">计算 / 重新开始</button></form>${labError?`<p class="s-error" role="alert">${E(labError)}</p>`:`<div class="s-lab-visual" aria-live="polite">${labVisual()}</div>`}</section>`;
 }
 function labSteps(){return !labResult?[]:Array.isArray(labResult)?labResult:labResult.steps||[];}
 function stepper(text){const len=labSteps().length;return `<div class="s-stepper"><div class="s-row">${button('← 上一步','lab-step',labStep-1,'',labStep<=0?'disabled':'')}${button('下一步 →','lab-step',labStep+1,'s-btn-primary',labStep>=len-1?'disabled':'')}${button('到最后','lab-step',len-1,'',labStep>=len-1?'disabled':'')}</div><span class="s-small s-mono">${labStep+1} / ${len}</span></div><p class="s-notice" style="margin-top:12px">${E(text)}</p>`;}
 function plotWidth(){return Math.max(230,Math.min(820,root.clientWidth-(root.clientWidth<560?62:92)));}
 function labVisual(){
  const f=labForms[S.lab],r=labResult;
+ if(['tangent','integral','normal'].includes(S.lab))return globalThis.KaoyanMathLab.visual(S.lab,f,r,plotWidth());
  if(S.lab==='sort'){
   const z=r[labStep],w=plotWidth(),h=200,left=30,right=10,top=18,bottom=32,min=Math.min(0,...z.values),max=Math.max(0,...z.values),range=max-min||1,iy=v=>h-bottom-(v-min)/range*(h-top-bottom),zero=iy(0),bw=(w-left-right)/z.values.length;
   return `<svg class="s-lab-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="排序第${labStep+1}步，序列${E(z.values.join('，'))}"><line x1="${left}" y1="${zero}" x2="${w-right}" y2="${zero}" stroke="var(--s-line)"/><text x="${left-8}" y="${zero+4}" text-anchor="end" fill="var(--s-muted)" font-size="11">0</text>${z.values.map((v,i)=>{const x=left+i*bw+bw*.12,y=iy(v),active=z.active.includes(i),label=(bw>=30||i%2===0)?`<text x="${x+bw*.38}" y="${v>=0?Math.max(12,y-6):Math.min(h-8,y+15)}" text-anchor="middle" fill="var(--s-ink)" font-size="12">${v}</text>`:'';return `<rect x="${x}" y="${Math.min(y,zero)}" width="${bw*.76}" height="${Math.max(2,Math.abs(y-zero))}" rx="3" fill="${active?'var(--s-accent)':'var(--s-soft)'}"/>${label}`;}).join('')}</svg><div class="s-formula" style="margin-top:10px">当前序列：${E(z.values.join('，'))}</div>${stepper(z.text)}<p class="s-small" style="margin-top:10px">强调色表示本步比较或移动的位置。插入排序移动期间，待插入值保存在临时变量中。</p>`;
@@ -151,38 +169,40 @@ function labVisual(){
  return '';
 }
 function backupView(){
- return intro('YOUR LEARNING DATA','把进度，留在自己手里。','备份包含掌握度、复习日期、收藏、笔记和错题。导入采用合并，不会清空当前记录。')+`<section class="s-panel s-backup"><h2>导出学习备份</h2><p class="s-small" style="margin-top:7px">复制文本或下载JSON文件。对话与浏览器扩展使用同一格式，可手动迁移。</p><label class="s-small" for="backup-output" style="display:block;margin-top:12px">备份内容</label><textarea id="backup-output" readonly spellcheck="false">${E(JSON.stringify({app:'study408',schema:1,dataset:VERSION,total:N,created:new Date().toISOString(),state:pack(S)}))}</textarea><div class="s-row">${button('复制备份','copy-backup','','s-btn-primary')}${button('下载JSON','download-backup')}</div><hr style="border:0;border-top:1px solid var(--s-line);margin:24px 0"><h2>导入并合并</h2><label class="s-field" for="backup-file" style="margin-top:12px">选择备份文件<input type="file" id="backup-file" accept="application/json,.json"></label><label class="s-small" for="backup-input" style="display:block;margin-top:12px">或者粘贴JSON备份</label><textarea id="backup-input" maxlength="100000" placeholder="粘贴本工具导出的JSON"></textarea>${button('校验并合并记录','import-backup','','s-btn-primary')}<p class="s-small" style="margin-top:12px">相同知识点取较高掌握度，收藏与错题取并集；冲突笔记保留当前笔记。不同内容版本需要先核对，无法识别的备份不会写入。</p></section>`;
+ return intro('YOUR LEARNING DATA','把进度，留在自己手里。','备份包含掌握度、复习日期、收藏、笔记和错题。导入采用合并，不会清空当前记录。')+`<section class="s-panel s-backup"><h2>导出学习备份</h2><p class="s-small" style="margin-top:7px">复制文本或下载JSON文件。对话与浏览器扩展使用同一格式，可手动迁移。</p><label class="s-small" for="backup-output" style="display:block;margin-top:12px">备份内容</label><textarea id="backup-output" readonly spellcheck="false">${E(JSON.stringify({app:'kaoyan-study-room',schema:2,dataset:VERSION,total:N,pointIds:D.points.map(p=>p.id),created:new Date().toISOString(),state:pack(S)}))}</textarea><div class="s-row">${button('复制备份','copy-backup','','s-btn-primary')}${button('下载JSON','download-backup')}</div><hr style="border:0;border-top:1px solid var(--s-line);margin:24px 0"><h2>导入并合并</h2><label class="s-field" for="backup-file" style="margin-top:12px">选择备份文件<input type="file" id="backup-file" accept="application/json,.json"></label><label class="s-small" for="backup-input" style="display:block;margin-top:12px">或者粘贴JSON备份</label><textarea id="backup-input" maxlength="100000" placeholder="粘贴本工具导出的JSON"></textarea>${button('校验并合并记录','import-backup','','s-btn-primary')}<p class="s-small" style="margin-top:12px">相同知识点取较高掌握度，收藏与错题取并集；冲突笔记保留当前笔记。不同内容版本需要先核对，无法识别的备份不会写入。</p></section>`;
 }
 function openPoint(i){
  if(!Number.isInteger(i)||!D.points[i])return;
  const p=D.points[i];S.view='library';S.subject=p.subject;S.chapter=p.chapter;S.query='';S.filter='all';S.stars=false;S.selected=i;page=0;answerOpen=false;save();render();
 }
 function startReview(){
- const pool=D.points.map((p,i)=>({p,i})).filter(({p,i})=>(review.subject==='all'||p.subject===review.subject)&&(review.mode==='all'||review.mode==='weak'&&S.p[i]<2||review.mode==='stars'&&S.f.includes(i)||review.mode==='due'&&S.t[i]>0&&S.t[i]<=today()));
+ const pool=D.points.map((p,i)=>({p,i})).filter(({p,i})=>belongs(p)&&(review.subject==='all'||p.subject===review.subject)&&(review.mode==='all'||review.mode==='weak'&&S.p[i]<2||review.mode==='stars'&&S.f.includes(i)||review.mode==='due'&&S.t[i]>0&&S.t[i]<=today()));
  review.ids=shuffle(pool.map(x=>x.i)).slice(0,10);review.index=0;review.show=false;
  if(!review.ids.length)toast=review.mode==='due'?'今天没有到期卡片，可以改选“未掌握”继续学习。':'当前范围没有可复习卡片，请调整科目或范围。';
  render();
 }
 function startQuiz(){
- const pool=Q.filter(q=>(quiz.subject==='all'||q.subject===quiz.subject)&&(!quiz.wrongOnly||S.w.includes(q.id)));
- quiz.items=shuffle(pool.map(q=>q.id)).slice(0,10);quiz.index=0;quiz.selected=null;quiz.checked=false;quiz.correct=0;quiz.history=[];
+ const pool=Q.filter(q=>belongs(q)&&(quiz.subject==='all'||q.subject===quiz.subject)&&(!quiz.wrongOnly||S.w.includes(q.id)));
+ quiz.items=shuffle(pool.map(q=>q.id)).slice(0,10);quiz.index=0;quiz.selected=[];quiz.checked=false;quiz.correct=0;quiz.history=[];
  if(!quiz.items.length)toast='当前范围没有题目。错题会在作答错误后自动加入。';render();
 }
 function importBackup(text){
  if(text.length>100000)throw new Error('备份过大，未导入');
- const b=JSON.parse(text);
- if(!b||b.app!=='study408'||b.schema!==1||b.dataset!==VERSION||b.total!==N||typeof b.state?.p!=='string'||b.state.p.length!==N||!/^[012]+$/.test(b.state.p))throw new Error('备份格式或内容版本不兼容，当前记录未改变');
- const incoming=unpack(b.state),merged=unpack(pack(S));
- merged.p=merged.p.map((v,i)=>Math.max(v,incoming.p[i]));merged.f=[...new Set([...merged.f,...incoming.f])];merged.w=[...new Set([...merged.w,...incoming.w])];
- merged.t=merged.t.map((v,i)=>v&&incoming.t[i]?Math.min(v,incoming.t[i]):v||incoming.t[i]);
- let chars=Object.values(merged.n).reduce((n,v)=>n+v.length,0),skipped=0;
- for(const [i,n] of Object.entries(incoming.n))if(!merged.n[i]){if(chars+n.length<=2000){merged.n[i]=n;chars+=n.length;}else skipped++;}
- merged.attempts=Math.max(merged.attempts,incoming.attempts);merged.correct=Math.min(merged.attempts,Math.max(merged.correct,incoming.correct));
- merged.view='backup';S=merged;drafts.clear();save();toast='备份已校验并合并。'+(skipped?'部分笔记因2000字容量限制未加入，原备份仍可保留。':'当前已有的冲突笔记予以保留。');render();
+ const b=JSON.parse(text),incoming=unpack({...K.decodeBackup(b,D.points.map(p=>p.id),Q.map(q=>q.id)),practice:b.state.practice});
+ const merged=unpack(K.mergeProgress(S,incoming));
+ merged.practice={words:[...new Set([...S.practice.words,...incoming.practice.words])],completed:[...new Set([...S.practice.completed,...incoming.practice.completed])]};
+ merged.view='backup';S=merged;drafts.clear();save();toast='备份已校验并合并，旧408记录按原知识点保留。冲突笔记保留当前内容；超出2000字的新增笔记不合并，请保留原备份。';render();
 }
 root.addEventListener('click',async event=>{
  const b=event.target.closest('button[data-action]');if(!b||!root.contains(b)||b.disabled)return;
  const a=b.dataset.action,v=b.dataset.value;toast='';
+ const practiceAction=P.action(a,v,S,D);if(practiceAction){if(practiceAction.save)save();render();return;}
+ if(a==='course'){
+  if(v!=='all'&&!course(v))return;
+  S.course=v;S.subject='all';S.chapter='all';S.query='';S.filter='all';S.stars=false;page=0;answerOpen=false;
+  S.selected=Math.max(0,D.points.findIndex(p=>belongs(p)));review.ids=[];review.subject='all';quiz.items=[];quiz.subject='all';quiz.selected=[];quiz.checked=false;labResult=null;labError='';
+  save();render();return;
+ }
  if(a==='nav'){S.view=v;save();render();return;}
  if(a==='subject'){S.view='library';S.subject=v;S.chapter='all';S.query='';S.filter='all';S.stars=false;page=0;save();render();return;}
  if(a==='point'){openPoint(Number(v));return;}
@@ -205,25 +225,26 @@ root.addEventListener('click',async event=>{
   if(!review.show)return;const i=review.ids[review.index],rate=Number(v);S.p[i]=rate===2?2:1;S.t[i]=today()+(rate===2?4:rate===1?1:0);review.index++;review.show=false;save();render();return;
  }
  if(a==='quiz-start'){startQuiz();return;}
- if(a==='quiz-option'){if(!quiz.checked){quiz.selected=Number(v);render();}return;}
+ if(a==='quiz-option'){if(!quiz.checked){const q=Q.find(q=>q.id===quiz.items[quiz.index]),i=Number(v);if(Array.isArray(q?.answer)&&q.answer.length>1)quiz.selected=quiz.selected.includes(i)?quiz.selected.filter(x=>x!==i):[...quiz.selected,i];else quiz.selected=[i];render();}return;}
  if(a==='quiz-check'){
-  if(quiz.checked||quiz.selected===null)return;const q=Q.find(q=>q.id===quiz.items[quiz.index]);if(!q)return;
-  const ok=quiz.selected===q.answer;quiz.checked=true;quiz.correct+=Number(ok);quiz.history.push({id:q.id,ok});S.attempts++;S.correct+=Number(ok);
+  if(quiz.checked||!quiz.selected.length)return;const q=Q.find(q=>q.id===quiz.items[quiz.index]);if(!q)return;
+  const ok=K.grade(q.answer,quiz.selected);quiz.checked=true;quiz.correct+=Number(ok);quiz.history.push({id:q.id,ok});S.attempts++;S.correct+=Number(ok);
   S.w=ok?S.w.filter(id=>id!==q.id):[...new Set([...S.w,q.id])];save();render();root.querySelector('[data-action="quiz-next"]')?.focus({preventScroll:true});return;
  }
- if(a==='quiz-next'){quiz.index++;quiz.selected=null;quiz.checked=false;render();return;}
+ if(a==='quiz-next'){quiz.index++;quiz.selected=[];quiz.checked=false;render();return;}
  if(a==='lab-select'){S.lab=v;labResult=null;labError='';labStep=0;save();render();return;}
  if(a==='lab-step'){labStep=Math.max(0,Math.min(labSteps().length-1,Number(v)));render();return;}
  if(a==='copy-backup'){
   const t=el('backup-output');try{if(!navigator.clipboard?.writeText)throw new Error('unavailable');await navigator.clipboard.writeText(t.value);toast='备份已复制。';render();}catch(_e){t.focus();t.select();saveMessage='已选中备份，请按Ctrl+C复制';const n=el('save-message');if(n)n.textContent=saveMessage;}return;
  }
  if(a==='download-backup'){
-  const blob=new Blob([el('backup-output').value],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='408-learning-backup.json';root.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);return;
+  const blob=new Blob([el('backup-output').value],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='kaoyan-learning-backup.json';root.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);return;
  }
  if(a==='import-backup'){try{importBackup(el('backup-input').value);}catch(e){toast='导入失败：'+(e instanceof SyntaxError?'JSON格式不正确。':e.message);render();}return;}
 });
 root.addEventListener('input',event=>{
  const n=event.target;
+ if(n.id==='practice-draft'){const count=P.input(n.value,D,S),counter=el('practice-word-count');if(counter)counter.textContent='当前 '+count+' 个英文单词 · 本工具不自动批改或给分';}
  if(n.id==='knowledge-search'){S.query=n.value;page=0;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{save();render();},130);}
  if(n.id==='note-input')drafts.set(S.selected,n.value);
 });
@@ -244,11 +265,18 @@ root.addEventListener('change',async event=>{
 });
 root.addEventListener('submit',event=>{if(event.target.id==='lab-form'){event.preventDefault();toast='';runLab(true);render();}});
 root.addEventListener('keydown',event=>{if(event.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName)){event.preventDefault();S.view='library';render();el('knowledge-search')?.focus();}});
-window.addEventListener('openai:set_globals',event=>{const raw=hostData(event.detail?.globals?.widgetState);if(raw){const next=unpack(raw);if(JSON.stringify(pack(next))!==JSON.stringify(pack(S))){S=next;page=0;render();}}});
+window.addEventListener('openai:set_globals',event=>{
+ const raw=hostData(event.detail?.globals?.widgetState);if(!raw)return;
+ const next=unpack(raw);if(JSON.stringify(pack(next))===JSON.stringify(pack(S)))return;
+ const courseChanged=next.course!==S.course;
+ if(courseChanged){review.ids=[];review.subject='all';quiz.items=[];quiz.subject='all';quiz.selected=[];quiz.checked=false;}
+ if(courseChanged||next.lab!==S.lab){labResult=null;labError='';labStep=0;}
+ S=next;page=0;answerOpen=false;render();
+});
 let previousWidth=root.clientWidth;
 if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{
  const width=root.clientWidth;if(Math.abs(width-previousWidth)<2)return;previousWidth=width;
- if(S.view==='labs'&&labResult&&['sort','tcp'].includes(S.lab)){const holder=root.querySelector('.s-lab-visual');if(holder)holder.innerHTML=labVisual();}
+ if(S.view==='labs'&&labResult&&['sort','tcp','tangent','integral','normal'].includes(S.lab)){const holder=root.querySelector('.s-lab-visual');if(holder)holder.innerHTML=labVisual();}
 }).observe(root);
 render(false);
 })();

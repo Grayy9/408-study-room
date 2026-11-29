@@ -149,3 +149,27 @@
 @media(max-width:560px){#study408-app .s-header{padding:17px 96px 17px 15px;gap:12px}#study408-app .s-header>.s-row{width:100%}#study408-app .s-main{padding:17px 13px}#study408-app .s-nav{padding:8px;gap:3px}#study408-app .s-nav button{font-size:12px;padding:9px 10px;flex:1 0 auto}#study408-app .s-library{grid-template-columns:1fr}#study408-app .s-panel{padding:16px}#study408-app .s-results{grid-template-columns:repeat(2,minmax(0,1fr))}#study408-app .s-result{padding:9px}#study408-app .s-result strong{font-size:12px}#study408-app .s-result-meta .s-small{display:none}#study408-app .s-subject{padding:12px}#study408-app .s-subject-title{font-size:13px}#study408-app .s-map{gap:12px}#study408-app .s-field{min-width:120px}#study408-app .s-key-values{grid-template-columns:repeat(2,minmax(0,1fr))}#study408-app .s-footer{padding:13px}#study408-app h1{font-size:21px}#study408-app .s-flash{padding:18px 0}#study408-app .s-flash h2{font-size:21px}#study408-app .s-save{display:none}}
 @media(pointer:coarse){#study408-app .s-btn,#study408-app .s-nav button,#study408-app .s-node,#study408-app .s-link-button{min-height:44px}#study408-app input,#study408-app textarea,#study408-app select{font-size:16px!important}}
 @media(prefers-reduced-motion:reduce){#study408-app *,#study408-app *:before,#study408-app *:after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+
+#study408-app .s-course-tabs{display:flex;flex-wrap:wrap;gap:8px;padding:14px 24px 4px;background:var(--s-panel)}
+#study408-app .s-course-tabs .s-btn{min-height:42px}
+#study408-app .s-course-math{--s-sub:var(--s-ds)}
+#study408-app .s-course-english{--s-sub:var(--s-cn)}
+#study408-app .s-course-cs{--s-sub:var(--s-os)}
+#study408-app .s-course-politics{--s-sub:var(--s-co)}
+#study408-app .s-training-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:20px}
+#study408-app .s-gap{margin-top:14px;margin-bottom:14px}
+#study408-app .s-scope-note{margin-bottom:22px}
+#study408-app .s-route{padding-left:22px;margin:14px 0 20px;color:var(--s-muted);font-size:13px}
+#study408-app .s-route li{margin-bottom:7px}
+#study408-app .s-full-map{grid-template-columns:repeat(auto-fit,minmax(215px,1fr))}
+#study408-app .s-practice-card{max-width:900px;margin:0 auto}
+#study408-app .s-practice-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
+#study408-app .s-word{font-size:32px;font-weight:600}
+#study408-app .s-english{font-family:Georgia,"Times New Roman",serif;font-size:18px;line-height:1.85}
+#study408-app .s-material{white-space:pre-line;margin-top:18px;margin-bottom:22px;max-width:78ch}
+#study408-app #practice-draft{min-height:170px;width:100%;padding:12px;font-size:16px;line-height:1.7;background:var(--s-bg);border:1px solid var(--s-line);border-radius:8px;resize:vertical}
+#study408-app .s-reading-question{border:0;padding:0;margin:22px 0;min-width:0}
+#study408-app .s-reading-question legend{font-weight:600;max-width:100%}
+#study408-app a{color:var(--s-accent);text-underline-offset:3px}
+@media(max-width:560px){#study408-app .s-training-grid{grid-template-columns:1fr}#study408-app .s-course-tabs{padding:12px 14px 4px;gap:6px}#study408-app .s-course-tabs .s-btn{padding:8px 10px}#study408-app .s-practice-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}#study408-app .s-full-map{grid-template-columns:1fr}#study408-app .s-english{font-size:17px}}
+@media(pointer:coarse){#study408-app .s-btn,#study408-app .s-nav button,#study408-app .s-node{min-height:44px}}
