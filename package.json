@@ -1,13 +1,14 @@
 {
   "name": "kaoyan-study-room",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "考研学习室：数学一、英语一、408和政治的离线交互复习工具",
   "scripts": {
     "build": "node build.cjs",
     "test": "node --test tests/*.test.cjs",
     "test:browser": "node tests/browser.cjs",
-    "test:extension": "node tests/extension.cjs"
+    "test:extension": "node tests/extension.cjs",
+    "test:learning": "node tests/learning-features.cjs"
   },
   "engines": { "node": ">=20" }
 }

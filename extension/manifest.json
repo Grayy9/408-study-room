@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "考研学习室 · 数学一·英语一·408·政治",
-  "version": "2.0.0",
-  "description": "四科主干知识地图、主动回忆、原创单多选、英语专项、政治材料与数学及408实验。离线使用，学习记录本地保存。",
+  "version": "2.1.0",
+  "description": "四科主干知识、实时掌握进度、相关卡片跳转、视频课程入口与交互训练。核心复习离线使用，学习记录本地保存，外部课程按需联网。",
   "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" },
   "action": { "default_title": "打开考研学习室", "default_icon": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" } },
   "background": { "service_worker": "worker.js" },

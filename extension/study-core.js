@@ -62,6 +62,30 @@ function mergeProgress(current,incoming){
  let chars=Object.values(out.n).reduce((n,v)=>n+v.length,0);for(const [i,text] of Object.entries(incoming.n))if(!out.n[i]&&chars+text.length<=2000){out.n[i]=text;chars+=text.length;}
  out.attempts=Math.max(current.attempts,incoming.attempts);out.correct=Math.min(out.attempts,Math.max(current.correct,incoming.correct));return out;
 }
-const api={tangent,integrate,normalProbability,grade,decodeBackup,mergeProgress};g.KaoyanCore=api;
+function progressSummary(data,mastery,scope={}){
+ const courses=new Map(data.subjects.map(s=>[s.id,s.course]));let total=0,mastered=0,learning=0;
+ data.points.forEach((p,i)=>{
+  if(scope.course&&scope.course!=='all'&&courses.get(p.subject)!==scope.course||scope.subject&&scope.subject!=='all'&&p.subject!==scope.subject||scope.chapter&&scope.chapter!=='all'&&p.chapter!==scope.chapter)return;
+  total++;const level=typeof mastery==='string'?Number(mastery[i]):mastery?.[i];if(level===2)mastered++;else if(level===1)learning++;
+ });
+ return {total,mastered,learning,unread:total-mastered-learning,percent:total?Math.round(mastered/total*1000)/10:0};
+}
+// Explicit conceptual connections supplement the same-chapter revision path.
+const relatedGroups=[['co031','co036','os045','os046'],['ds025','ds027','ds034'],['ma009','ma010','ma038','ma039','ma040'],['er007','er026'],['pm009','ph002','px002'],['pm011','pm015','pt001']];
+function relatedPoints(data,id){
+ const index=data.points.findIndex(p=>p.id===id);if(index<0)return [];
+ const source=data.points[index],courses=new Map(data.subjects.map(s=>[s.id,s.course])),linked=new Set(relatedGroups.filter(group=>group.includes(id)).flat()),body=[source.core,source.formula,source.trap,source.question,source.answer].join(' ');
+ return data.points.flatMap((p,i)=>{
+  if(p.id===id||courses.get(p.subject)!==courses.get(source.subject))return [];
+  const rank=linked.has(p.id)?0:p.title.length>=4&&body.includes(p.title)?1:p.chapter===source.chapter?2:3;
+  return rank<3?[{...p,relationship:rank===0?'关联考点':rank===1?'概念关联':'同章延伸',rank,distance:Math.abs(i-index)}]:[];
+ }).sort((a,b)=>a.rank-b.rank||a.distance-b.distance).slice(0,6).map(({rank,distance,...p})=>p);
+}
+function resourceLinks(data,id){
+ const p=data.points.find(p=>p.id===id);if(!p)return [];
+ const subject=data.subjects.find(s=>s.id===p.subject),course=data.courses.find(c=>c.id===subject.course),query=course.name+' '+subject.name+' '+p.title;
+ return [{id:'bilibili',label:'B站 · 本知识点视频',href:'https://search.bilibili.com/all?keyword='+encodeURIComponent(query)},{id:'mooc',label:'中国大学MOOC · 相关课程',href:'https://www.icourse163.org/search.htm?search='+encodeURIComponent(subject.name)+'#/'}];
+}
+const api={tangent,integrate,normalProbability,grade,decodeBackup,mergeProgress,progressSummary,relatedPoints,resourceLinks};g.KaoyanCore=api;
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(globalThis);
