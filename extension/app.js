@@ -1,8 +1,12 @@
-(function(){
+(async function(){
 'use strict';
 const root=document.getElementById('study408-app');
 if(!root)return;
-const D=globalThis.KAOYAN_DATA,Q=D.questions,C=globalThis.Study408Core,K=globalThis.KaoyanCore,P=globalThis.KaoyanPractice;
+if(globalThis.KAOYAN_VOCAB_READY){
+ root.textContent='正在加载离线词库…';
+ try{await globalThis.KAOYAN_VOCAB_READY;}catch(_e){root.textContent='完整词库加载失败。请使用新版Chrome或Edge，或重新下载插件后重试。原学习记录未修改。';root.setAttribute('role','alert');return;}
+}
+const D=globalThis.KAOYAN_DATA,Q=D.questions,C=globalThis.Study408Core,K=globalThis.KaoyanCore,P=globalThis.KaoyanPractice,V=globalThis.KaoyanVocabulary;
 const N=D.points.length,KEY=['408','study','progress','v1'].join(':'),VERSION=D.version,labels=['未学习','学习中','已掌握'];
 const E=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const subj=id=>D.subjects.find(s=>s.id===id),chapter=id=>D.chapters.find(c=>c.id===id);
@@ -13,7 +17,7 @@ const courseName=()=>course(S.course)?.name||'全部四科';
 const el=id=>root.querySelector('#'+id);
 const today=()=>{const d=new Date();return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000);};
 const shuffle=a=>{const b=[...a];for(let i=b.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[b[i],b[j]]=[b[j],b[i]];}return b;};
-const fresh=()=>({p:Array(N).fill(0),f:[],t:Array(N).fill(0),n:{},w:[],attempts:0,correct:0,view:'map',course:'all',subject:'all',chapter:'all',query:'',filter:'all',stars:false,selected:0,lab:'sort',practice:{words:[],completed:[]}});
+const fresh=()=>({p:Array(N).fill(0),f:[],t:Array(N).fill(0),n:{},w:[],attempts:0,correct:0,view:'map',course:'all',subject:'all',chapter:'all',query:'',filter:'all',stars:false,selected:0,lab:'sort',practice:{words:[],completed:[],vocab:V.settings()}});
 function unpack(raw){
  const s=fresh();if(!raw||typeof raw!=='object')return s;
  if(raw.z===1)raw={...raw,f:typeof raw.f==='string'?[...raw.f].flatMap((v,i)=>v==='1'?[i]:[]):[],t:typeof raw.t==='string'?raw.t.split(',').map(v=>v?parseInt(v,36):0):[],w:typeof raw.w==='string'?[...raw.w].flatMap((v,i)=>v==='1'&&Q[i]?[Q[i].id]:[]):[]};
@@ -37,18 +41,19 @@ function unpack(raw){
  if(Number.isInteger(raw.selected)&&raw.selected>=0&&raw.selected<N)s.selected=raw.selected;
  if(['sort','binary','cache','page','subnet','tcp','tangent','integral','normal'].includes(raw.lab))s.lab=raw.lab;
  const vocab=D.english.vocabulary.map(x=>x.id),completed=[...D.english.sentences.map(x=>'sentence:'+x.id),...D.english.readings.map(x=>'reading:'+x.id),...D.english.writing.map(x=>'writing:'+x.id),...D.politics.materials.map(x=>'material:'+x.id)];
- s.practice={words:Array.isArray(raw.practice?.words)?[...new Set(raw.practice.words.filter(id=>vocab.includes(id)))]:[],completed:Array.isArray(raw.practice?.completed)?[...new Set(raw.practice.completed.filter(id=>completed.includes(id)))]:[]};
+ const pref=raw.practice?.vocab||{},defaults=V.settings();
+ s.practice={words:V.unpackWords(raw.practice?.words,D.english.vocabulary,D.english.vocabularyMeta.id),completed:Array.isArray(raw.practice?.completed)?[...new Set(raw.practice.completed.filter(id=>completed.includes(id)))]:[],vocab:{...defaults,book:['all','kaoyan','featured'].includes(pref.book)?pref.book:'all',letter:/^[A-Z]$/.test(pref.letter)?pref.letter:'all',query:typeof pref.query==='string'?pref.query.slice(0,80):'',group:Number.isInteger(pref.group)&&pref.group>=0&&pref.group<100000?pref.group:0,cursor:vocab.includes(pref.cursor)?pref.cursor:'',weak:pref.weak===true}};
  s.query=typeof raw.query==='string'?raw.query.slice(0,120):'';s.stars=raw.stars===true;
  return s;
 }
 const pack=s=>({...s,p:s.p.join('')});
-const hostPack=s=>({...pack(s),z:1,f:s.p.map((_,i)=>s.f.includes(i)?'1':'0').join(''),t:s.t.map(n=>n?n.toString(36):'').join(','),w:Q.map(q=>s.w.includes(q.id)?'1':'0').join('')});
+const hostPack=s=>({...pack(s),z:1,f:s.p.map((_,i)=>s.f.includes(i)?'1':'0').join(''),t:s.t.map(n=>n?n.toString(36):'').join(','),w:Q.map(q=>s.w.includes(q.id)?'1':'0').join(''),practice:{...s.practice,words:V.packWords(s.practice.words,D.english.vocabulary,D.english.vocabularyMeta.id)}});
 function hostData(w){return w?.privateContent?.study408||w?.study408||null;}
 let stored=null;try{stored=JSON.parse(localStorage.getItem(KEY)||'null');}catch(_e){}
 let S=unpack(hostData(window.openai?.widgetState)||stored),page=0,toast='',saveMessage='当前设备 · 可备份',answerOpen=false;
 const cardTrail=[];
 const drafts=new Map();let review={ids:[],index:0,show:false,mode:'weak',subject:'all'},quiz={items:[],index:0,selected:[],checked:false,correct:0,history:[],subject:'all',wrongOnly:false};
-let searchTimer,labResult=null,labError='',labStep=0;
+let searchTimer,vocabTimer,vocabComposing=false,labResult=null,labError='',labStep=0;
 const labForms={sort:{array:'42,18,33,9,27,15',algorithm:'bubble'},binary:{array:'1,5,9,13,21,34,55',target:'21'},cache:{address:'0x12345678',bits:'32',block:'64',sets:'64',ways:'4'},page:{sequence:'7,0,1,2,0,3,0,4,2,3,0,3,2',capacity:'3',algorithm:'LRU'},subnet:{ip:'192.168.1.130',prefix:'26'},tcp:{rounds:'16',threshold:'8',eventRound:'8',eventKind:'timeout',model:'reno'},tangent:{function:'square',x:'1'},integral:{function:'square',a:'0',b:'1',steps:'24'},normal:{z:'1.96'}};
 function save(){
  const snapshot=pack(S);let local=false;
@@ -78,7 +83,7 @@ function mapView(){
  const pool=D.points.map((p,i)=>({p,i})).filter(({p})=>belongs(p)),mastered=pool.filter(({i})=>S.p[i]===2).length,learning=pool.filter(({i})=>S.p[i]===1).length,current=course(S.course);
  const courses=`<div class="s-subjects s-course-cards">${D.courses.map(c=>{const ids=D.points.map((p,i)=>subj(p.subject).course===c.id?i:-1).filter(i=>i>=0),done=ids.filter(i=>S.p[i]===2).length;return `<button type="button" class="s-subject s-course-${c.id}" data-action="course" data-value="${c.id}" aria-label="进入${c.name}，已掌握${done}个，共${ids.length}个"><span class="s-eyebrow">${c.code}</span><span class="s-subject-title">${c.name}</span><span class="s-subject-count"><strong>${done}</strong><span class="s-small">/ ${ids.length} 已掌握</span></span><span class="s-small s-course-percent">${Math.round(done/ids.length*1000)/10}% 完成</span>${progressMeter({mastered:done,total:ids.length},c.name+'已掌握进度')}<span class="s-small">${c.tag}</span></button>`;}).join('')}</div>`;
  const overview=current?`<div class="s-row s-between s-section-heading"><h2>${current.name}知识地图</h2><div class="s-legend">${labels.map((l,i)=>`<span class="s-status" data-level="${i}">${l}</span>`).join('')}</div></div><div class="s-map s-full-map">${branches().map(s=>`<section class="s-map-col s-${s.id}"><h3>${E(s.short)}<span class="s-small">${D.chapters.filter(c=>c.subject===s.id).length}章</span></h3>${D.chapters.filter(c=>c.subject===s.id).map(c=>{const ids=D.points.map((p,i)=>p.chapter===c.id?i:-1).filter(i=>i>=0),done=ids.filter(i=>S.p[i]===2).length;return `<details class="s-chapter"><summary>${E(c.title)} <span class="s-small">${done}/${ids.length} · ${Math.round(done/ids.length*1000)/10}%</span></summary>${progressMeter({mastered:done,total:ids.length},c.title+'已掌握进度','s-chapter-meter')}<div class="s-chapter-items">${ids.map(i=>`<button type="button" class="s-node" data-level="${S.p[i]}" data-action="point" data-value="${i}" aria-label="${E(D.points[i].title)}，${labels[S.p[i]]}"><span class="s-node-dot" aria-hidden="true"></span><span>${E(D.points[i].title)}</span></button>`).join('')}</div></details>`;}).join('')}</section>`).join('')}</div>`:`<h2 class="s-section-heading">四门科目，各有学习路径。</h2><div class="s-training-grid">${D.courses.map(c=>`<section class="s-panel"><div class="s-row s-between"><h3>${c.name}</h3><span class="s-small">${D.chapters.filter(ch=>subj(ch.subject).course===c.id).length}章</span></div><p class="s-small s-gap">${c.description}</p><ol class="s-route">${c.route.map(x=>`<li>${E(x)}</li>`).join('')}</ol>${button('进入'+c.name+' →','course',c.id)}</section>`).join('')}</div>`;
- return intro('YOUR STUDY ROOM',current?'把'+current.name+'，学成一张网。':'一间学习室，串起四门考试。',`${current?current.name:'全科'}已掌握 ${mastered}/${pool.length} 个知识点，${learning} 个正在学习。先选科目，再按章节理解、回忆和练习。`,button('开始记忆复习 →','quick-review','','s-btn-primary'))+(current?'':courses)+`<div class="s-notice s-scope-note">${current?.id==='politics'?'政治模块提供基础理论、历史线索与材料方法；年度时政和大纲变动请按目标年份核对官方资料。':current?.id==='english'?`英语专项含${D.english.vocabulary.length}个精选词、${D.english.sentences.length}个原创长难句、${D.english.readings.length}篇原创短文和${D.english.writing.length}个写作任务；不是5500词或历年真题全集。`:'全科主干版：提供知识体系和原创训练，覆盖范围与实际数量透明；不代替教材全文、完整词表或年度考试大纲。'}</div>`+overview+`<details class="s-scope"><summary>覆盖范围、年度资料与学习记录</summary><p>基础内容版本：${D.updated}。数学一按高等数学、线性代数、概率统计组织；英语一按词句、阅读、翻译写作组织；408保留原四科；政治按基础理论与时政材料方法组织。没有收录商业教辅全文或完整历年真题，不声称穷尽所有考点。</p><p>年度范围、考试安排和正式资料请核对<a href="https://yz.chsi.com.cn/" target="_blank" rel="noopener noreferrer">中国研究生招生信息网</a>及教育部教育考试院、正式考试大纲。本站无自动抓取时政和在线评分；原创阅读不等同正式试卷篇幅。</p><p>学习进度保存在本设备或对话宿主支持的状态中，不同浏览器、扩展和网页不会自动同步。可导入旧408备份，并用新版JSON迁移四科记录；笔记单条500字、总计2000字。专项写作与材料回答的草稿仅留在本次会话，重要内容请自行复制。</p><p>建议先建立章节框架，再做主动回忆与错题复盘；政治多选以完整答案集合判分，练习结果不预测考试分数。</p></details>`;
+ return intro('YOUR STUDY ROOM',current?'把'+current.name+'，学成一张网。':'一间学习室，串起四门考试。',`${current?current.name:'全科'}已掌握 ${mastered}/${pool.length} 个知识点，${learning} 个正在学习。先选科目，再按章节理解、回忆和练习。`,button('开始记忆复习 →','quick-review','','s-btn-primary'))+(current?'':courses)+`<div class="s-notice s-scope-note">${current?.id==='politics'?'政治模块提供基础理论、历史线索与材料方法；年度时政和大纲变动请按目标年份核对官方资料。':current?.id==='english'?`英语专项含${D.english.vocabulary.length}个词汇条目（含原180精选）、${D.english.sentences.length}个原创长难句、${D.english.readings.length}篇原创短文和${D.english.writing.length}个写作任务；词库来源见专项说明，原创训练不是历年真题全集。`:'全科主干版：提供知识体系和原创训练，覆盖范围与实际数量透明；不代替教材全文、完整词表或年度考试大纲。'}</div>`+overview+`<details class="s-scope"><summary>覆盖范围、年度资料与学习记录</summary><p>基础内容版本：${D.updated}。数学一按高等数学、线性代数、概率统计组织；英语一按词句、阅读、翻译写作组织；408保留原四科；政治按基础理论与时政材料方法组织。没有收录商业教辅全文或完整历年真题，不声称穷尽所有考点。</p><p>年度范围、考试安排和正式资料请核对<a href="https://yz.chsi.com.cn/" target="_blank" rel="noopener noreferrer">中国研究生招生信息网</a>及教育部教育考试院、正式考试大纲。本站无自动抓取时政和在线评分；原创阅读不等同正式试卷篇幅。</p><p>学习进度保存在本设备或对话宿主支持的状态中，不同浏览器、扩展和网页不会自动同步。可导入旧408备份，并用新版JSON迁移四科记录；笔记单条500字、总计2000字。专项写作与材料回答的草稿仅留在本次会话，重要内容请自行复制。</p><p>建议先建立章节框架，再做主动回忆与错题复盘；政治多选以完整答案集合判分，练习结果不预测考试分数。</p></details>`;
 }
 function practiceView(){return intro('FOCUSED PRACTICE',courseName()+' · 把理解变成输出。','用专项练习训练词句、阅读、写作与材料分析。参考答案用于核对，不代替教师批改。')+P.render({D,S,E,B:button});}
 function filtered(){const q=S.query.trim().toLowerCase();return D.points.map((p,i)=>({p,i})).filter(({p,i})=>belongs(p)&&(S.subject==='all'||p.subject===S.subject)&&(S.chapter==='all'||p.chapter===S.chapter)&&(S.filter==='all'||S.p[i]===Number(S.filter))&&(!S.stars||S.f.includes(i))&&(!q||[p.title,p.core,p.formula,p.trap,chapter(p.chapter).title,subj(p.subject).name].join(' ').toLowerCase().includes(q)));}
@@ -184,7 +189,7 @@ function labVisual(){
  return '';
 }
 function backupView(){
- return intro('YOUR LEARNING DATA','把进度，留在自己手里。','备份包含掌握度、复习日期、收藏、笔记和错题。导入采用合并，不会清空当前记录。')+`<section class="s-panel s-backup"><h2>导出学习备份</h2><p class="s-small" style="margin-top:7px">复制文本或下载JSON文件。对话与浏览器扩展使用同一格式，可手动迁移。</p><label class="s-small" for="backup-output" style="display:block;margin-top:12px">备份内容</label><textarea id="backup-output" readonly spellcheck="false">${E(JSON.stringify({app:'kaoyan-study-room',schema:2,dataset:VERSION,total:N,pointIds:D.points.map(p=>p.id),created:new Date().toISOString(),state:pack(S)}))}</textarea><div class="s-row">${button('复制备份','copy-backup','','s-btn-primary')}${button('下载JSON','download-backup')}</div><hr style="border:0;border-top:1px solid var(--s-line);margin:24px 0"><h2>导入并合并</h2><label class="s-field" for="backup-file" style="margin-top:12px">选择备份文件<input type="file" id="backup-file" accept="application/json,.json"></label><label class="s-small" for="backup-input" style="display:block;margin-top:12px">或者粘贴JSON备份</label><textarea id="backup-input" maxlength="100000" placeholder="粘贴本工具导出的JSON"></textarea>${button('校验并合并记录','import-backup','','s-btn-primary')}<p class="s-small" style="margin-top:12px">相同知识点取较高掌握度，收藏与错题取并集；冲突笔记保留当前笔记。不同内容版本需要先核对，无法识别的备份不会写入。</p></section>`;
+ return intro('YOUR LEARNING DATA','把进度，留在自己手里。','备份包含掌握度、复习日期、收藏、笔记和错题。导入采用合并，不会清空当前记录。')+`<section class="s-panel s-backup"><h2>导出学习备份</h2><p class="s-small" style="margin-top:7px">复制文本或下载JSON文件。对话与浏览器扩展使用同一格式，可手动迁移。</p><label class="s-small" for="backup-output" style="display:block;margin-top:12px">备份内容</label><textarea id="backup-output" readonly spellcheck="false">${E(JSON.stringify({app:'kaoyan-study-room',schema:2,dataset:VERSION,total:N,pointIds:D.points.map(p=>p.id),created:new Date().toISOString(),state:pack(S)}))}</textarea><div class="s-row">${button('复制备份','copy-backup','','s-btn-primary')}${button('下载JSON','download-backup')}</div><hr style="border:0;border-top:1px solid var(--s-line);margin:24px 0"><h2>导入并合并</h2><label class="s-field" for="backup-file" style="margin-top:12px">选择备份文件<input type="file" id="backup-file" accept="application/json,.json"></label><label class="s-small" for="backup-input" style="display:block;margin-top:12px">或者粘贴JSON备份</label><textarea id="backup-input" maxlength="524288" placeholder="粘贴本工具导出的JSON"></textarea>${button('校验并合并记录','import-backup','','s-btn-primary')}<p class="s-small" style="margin-top:12px">相同知识点取较高掌握度，收藏与错题取并集；冲突笔记保留当前笔记。不同内容版本需要先核对，无法识别的备份不会写入。</p></section>`;
 }
 function openPoint(i){
  if(!Number.isInteger(i)||!D.points[i])return;
@@ -202,10 +207,10 @@ function startQuiz(){
  if(!quiz.items.length)toast='当前范围没有题目。错题会在作答错误后自动加入。';render();
 }
 function importBackup(text){
- if(text.length>100000)throw new Error('备份过大，未导入');
+ if(text.length>524288)throw new Error('备份过大，未导入');
  const b=JSON.parse(text),incoming=unpack({...K.decodeBackup(b,D.points.map(p=>p.id),Q.map(q=>q.id)),practice:b.state.practice});
  const merged=unpack(K.mergeProgress(S,incoming));
- merged.practice={words:[...new Set([...S.practice.words,...incoming.practice.words])],completed:[...new Set([...S.practice.completed,...incoming.practice.completed])]};
+ merged.practice={...S.practice,words:[...new Set([...S.practice.words,...incoming.practice.words])],completed:[...new Set([...S.practice.completed,...incoming.practice.completed])]};
  merged.view='backup';S=merged;drafts.clear();save();toast='备份已校验并合并，旧408记录按原知识点保留。冲突笔记保留当前内容；超出2000字的新增笔记不合并，请保留原备份。';render();
 }
 root.addEventListener('click',async event=>{
@@ -261,14 +266,18 @@ root.addEventListener('click',async event=>{
  }
  if(a==='import-backup'){try{importBackup(el('backup-input').value);}catch(e){toast='导入失败：'+(e instanceof SyntaxError?'JSON格式不正确。':e.message);render();}return;}
 });
+root.addEventListener('compositionstart',event=>{if(event.target.id==='vocab-search'){vocabComposing=true;clearTimeout(vocabTimer);}});
+root.addEventListener('compositionend',event=>{if(event.target.id==='vocab-search'){vocabComposing=false;V.change(event.target.id,event.target.value,S);clearTimeout(vocabTimer);vocabTimer=setTimeout(()=>{save();render();},130);}});
 root.addEventListener('input',event=>{
  const n=event.target;
+ if(n.id==='vocab-search'){if(event.isComposing||vocabComposing)return;V.change(n.id,n.value,S);clearTimeout(vocabTimer);vocabTimer=setTimeout(()=>{save();render();},130);return;}
  if(n.id==='practice-draft'){const count=P.input(n.value,D,S),counter=el('practice-word-count');if(counter)counter.textContent='当前 '+count+' 个英文单词 · 本工具不自动批改或给分';}
  if(n.id==='knowledge-search'){S.query=n.value;page=0;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{save();render();},130);}
  if(n.id==='note-input')drafts.set(S.selected,n.value);
 });
 root.addEventListener('change',async event=>{
  const n=event.target;toast='';
+ if(n.id!=='vocab-search'&&V.change(n.id,n.value,S)){save();render();return;}
  if(n.id==='subject-filter'){S.subject=n.value;S.chapter='all';page=0;save();render();}
  if(n.id==='chapter-filter'){S.chapter=n.value;page=0;save();render();}
  if(n.id==='status-filter'){S.filter=n.value;page=0;save();render();}
@@ -278,7 +287,7 @@ root.addEventListener('change',async event=>{
  if(n.id==='quiz-mode'){quiz.wrongOnly=n.value==='wrong';quiz.items=[];render();}
  if(n.id==='backup-file'){
   const file=n.files?.[0];if(!file)return;
-  if(file.size>100000){toast='备份文件超过100KB，未读取。';render();return;}
+  if(file.size>524288){toast='备份文件超过512KB，未读取。';render();return;}
   try{const text=await file.text();const input=el('backup-input');if(input){input.value=text;toast='备份已读入，请点击“校验并合并记录”。';const notice=document.createElement('p');notice.className='s-notice';notice.setAttribute('role','status');notice.textContent=toast;input.after(notice);}}catch(_e){toast='无法读取该文件，请改用粘贴。';render();}
  }
 });

@@ -17,6 +17,11 @@ const subjects=[...legacy.subjects.map(s=>({...s,course:'cs'})),...modules.flatM
 const chapters=[...legacy.chapters,...modules.flatMap(m=>m.chapters)];
 const points=[...legacy.points,...modules.flatMap(m=>m.points)];
 const questions=[...oldQuestions,...modules.flatMap(m=>m.questions)];
-const data={courses,subjects,chapters,points,questions,english,politics,version:'kaoyan-core-2',updated:'2026-11-29'};
+const data={courses,subjects,chapters,points,questions,english:{...english},politics,version:'kaoyan-core-2',updated:'2026-11-29'};
+function installVocabulary(source){
+ const V=g.KaoyanVocabulary||(node?require('./vocabulary.js'):null);
+ data.english.vocabulary=V.merge(english.vocabulary,source);data.english.vocabularyMeta={...source.meta,total:data.english.vocabulary.length};return source;
+}
+if(node)installVocabulary(require('./vocabulary-data.js'));else if(g.KAOYAN_VOCAB_READY)g.KAOYAN_VOCAB_READY=g.KAOYAN_VOCAB_READY.then(installVocabulary);
 g.KAOYAN_DATA=data;if(node)module.exports=data;
 })(globalThis);

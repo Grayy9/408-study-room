@@ -1,6 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),{archive}=require('./scripts/zip.cjs');
 const base=__dirname,dir=path.join(base,'extension'),dist=path.join(base,'dist');
-const names=['core.js','study-core.js','knowledge.js','quizzes.js','math-data.js','english-data.js','politics-data.js','curriculum.js','practice.js','math-labs.js','app.js'];
+const names=['core.js','study-core.js','knowledge.js','quizzes.js','math-data.js','english-data.js','vocabulary-data.js','vocabulary.js','politics-data.js','curriculum.js','practice.js','math-labs.js','app.js'];
 const d=require('./extension/curriculum.js'),q=d.questions;
 if(d.points.length<620||d.chapters.length<120||q.length<180)throw new Error('Coverage check failed');
 for(const group of [d.points,d.chapters,d.subjects,q])if(new Set(group.map(p=>p.id)).size!==group.length)throw new Error('Duplicate content IDs');
